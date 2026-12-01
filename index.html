@@ -1922,12 +1922,13 @@ function comprobanteHTML(id){
         +'<td class="small" style="white-space:nowrap">'+(c.horasTotal!=null&&c.horasTotal>0?'<b>'+fmtH(c.horasTotal)+'</b>':'<span class="pill warn">Revisar horas</span>')+'</td>'
         +'<td class="small">'+esc(uni||'—')+'</td>'
         +'<td class="small">'+esc(sup||'—')+'</td>'
+        +'<td class="small">'+esc(_casaPernoctaTxt(s.pernocta)||'—')+'</td>'
         +'<td class="small muted" style="font-size:11px">'+(_cpComentario(s,true)?'📝 '+esc(_cpComentario(s,true)):'')+'</td>'
         +'<td class="right"><b>'+money(c.importePorCustodio)+'</b></td></tr>';
     }).join('');
     return '<div class="card"><div class="card-h"><h2>Viáticos Casa de Descanso (Querétaro)</h2><div class="grow"></div><span class="sub">'+arr.length+' estancia'+(arr.length===1?'':'s')+' · '+fmtH(d.hCasa)+' · Subtotal '+money(d.subCasa)+'</span></div>'
-      +'<div class="tbl-wrap"><table><thead><tr><th>Entrada</th><th>Salida</th><th>Horas</th><th>Unidad</th><th>Supervisor</th><th>Comentarios</th><th class="right">Importe</th></tr></thead><tbody>'+rows+'</tbody>'
-      +'<tfoot><tr><td colspan="2" class="right small"><b>Total de la semana</b></td><td class="small"><b>'+fmtH(d.hCasa)+'</b></td><td colspan="3"></td><td class="right"><b>'+money(d.subCasa)+'</b></td></tr></tfoot></table></div></div>';
+      +'<div class="tbl-wrap"><table><thead><tr><th>Entrada</th><th>Salida</th><th>Horas</th><th>Unidad</th><th>Supervisor</th><th>Pernocta</th><th>Comentarios</th><th class="right">Importe</th></tr></thead><tbody>'+rows+'</tbody>'
+      +'<tfoot><tr><td colspan="2" class="right small"><b>Total de la semana</b></td><td class="small"><b>'+fmtH(d.hCasa)+'</b></td><td colspan="4"></td><td class="right"><b>'+money(d.subCasa)+'</b></td></tr></tfoot></table></div></div>';
   }
 
   var fijosRows=d.fijos.map(function(f){return '<tr><td>'+esc(f.servicio)+'</td><td>'+esc(clienteNombre(f.clienteId))+'</td><td class="right"><b>'+money(f.importe)+'</b></td></tr>';}).join('');
@@ -2024,7 +2025,7 @@ function comprobanteTexto(d){
     d.casa.forEach(function(s){
       var k=calcularServicio(s), uni=_cpUnidad(s);
       L.push('- Entrada '+_cpFH(s.fechaInicio||s.fecha,s.horaInicio)+' → Salida '+_cpFH(s.fechaFin||s.fechaInicio||s.fecha,s.horaFin));
-      L.push('    '+(k.horasTotal!=null?fmtH(k.horasTotal):'sin horas')+(uni?(' · Unidad '+uni):'')+' · *'+money(k.importePorCustodio)+'*');
+      L.push('    '+(k.horasTotal!=null?fmtH(k.horasTotal):'sin horas')+(uni?(' · Unidad '+uni):'')+(s.pernocta?(' · Pernocta '+_casaPernoctaTxt(s.pernocta).toLowerCase()):'')+' · *'+money(k.importePorCustodio)+'*');
       if(_cpComentario(s,true)) L.push('    Nota: '+_cpComentario(s,true));
     });
     L.push('Horas: '+fmtH(d.hCasa)+' · Subtotal: *'+money(d.subCasa)+'*');
@@ -2105,6 +2106,7 @@ function comprobanteImagenHTML(d){
       var izq='<div style="font-size:13px;color:#334155">Entrada <b>'+esc(_cpFH(s.fechaInicio||s.fecha,s.horaInicio))+'</b></div>'
         +'<div style="font-size:13px;margin-top:3px;color:#334155">Salida <b>'+esc(_cpFH(s.fechaFin||s.fechaInicio||s.fecha,s.horaFin))+'</b></div>'
         +'<div style="font-size:13px;margin-top:3px;color:#334155">Horas <b>'+(k.horasTotal!=null?fmtH(k.horasTotal):'—')+'</b>'+(uni?' · Unidad <b>'+esc(uni)+'</b>':'')+(sup?' · Sup. '+esc(sup):'')+'</div>'
+        +(s.pernocta?'<div style="font-size:13px;margin-top:3px;color:#334155">Pernocta por <b>'+esc(_casaPernoctaTxt(s.pernocta).toLowerCase())+'</b></div>':'')
         +(com?'<div style="font-size:12px;margin-top:4px;color:#92400e;background:#fef3c7;border-radius:6px;padding:3px 7px;display:inline-block">'+esc(com)+'</div>':'');
       return item(izq, money(k.importePorCustodio));
     }).join('');
@@ -2479,7 +2481,10 @@ function parseCasaQro(aoa){
   var H=aoa[hr], idx={elem:[]};
   for(var i=0;i<H.length;i++){
     var h=nrm(H[i]); if(!h) continue;
-    if(h.indexOf('salida')>=0 && h.indexOf('fecha')>=0) idx.fSal=i;
+    if(h.indexOf('pernocta')>=0 && h.indexOf('preasign')>=0) idx.pPre=i;
+    else if(h.indexOf('pernocta')>=0 && h.indexOf('activo')>=0) idx.pAct=i;
+    else if(h.indexOf('total')>=0 && h.indexOf('hora')>=0) idx.tot=i;
+    else if(h.indexOf('salida')>=0 && h.indexOf('fecha')>=0) idx.fSal=i;
     else if(h.indexOf('salida')>=0) idx.hSal=i;
     else if(h.indexOf('entrada')>=0) idx.hEnt=i;
     else if(h.indexOf('fecha')>=0 && idx.fEnt==null) idx.fEnt=i;
@@ -2493,19 +2498,35 @@ function parseCasaQro(aoa){
     var custs=[];
     idx.elem.forEach(function(ci){ splitCustCell(row[ci]).forEach(function(piece){ var p=parseCust(piece); if(p.num||p.nom) custs.push(p); }); });
     var fe=aFecha(row[idx.fEnt]);
-    if(!fe && !custs.length) continue;
+    if(!fe || !custs.length) continue;   // filas vacías y la leyenda del final (CUMPLE / NO CUMPLE / SERVICIOS…)
     var vistos={}; custs=custs.filter(function(p){ var k=p.num?('n:'+p.num):('x:'+nrmNombre(p.nom)); if(vistos[k]) return false; vistos[k]=1; return true; });
     var eco=String(idx.eco!=null&&row[idx.eco]!=null?row[idx.eco]:'').trim();
     var obs=['Casa de Descanso Querétaro']; if(eco) obs.push('Unidad: '+eco); if(sup) obs.push('Supervisor: '+sup);
+    var hE=aHora(row[idx.hEnt]), hS=aHora(row[idx.hSal]), fs=aFecha(row[idx.fSal]), feOrig=fe, ajuste='';
+    // Igual que la columna TOTAL DE HORAS del Excel: salida − entrada (si es negativo, +24 h). Nunca más de 24 h.
+    if(hE && hS){
+      var mE=_casaMin(hE), mS=_casaMin(hS), cruza=(mS<=mE);
+      if(!fs) fs=cruza?_casaDias(fe,1):fe;
+      var feCalc=cruza?_casaDias(fs,-1):fs;
+      if(feCalc!==fe){ fe=feCalc; ajuste='En el Excel la entrada dice '+_fFecha(feOrig)+'; se tomó '+_fFecha(fe)+' para que cuadren las horas con la salida'; }
+    }
+    var pernocta = _casaMarca(row[idx.pAct]) ? 'activo' : (_casaMarca(row[idx.pPre]) ? 'preasignado' : '');
     out.push({
       cons:'', tipo:'', clienteNom:'', origen:'Casa de Descanso Querétaro', estadoOrigen:'Querétaro', destino:'Casa de Descanso Querétaro', estadoDestino:'Querétaro',
-      fecha:fe, fechaFin:aFecha(row[idx.fSal])||fe, hInicio:aHora(row[idx.hEnt]), hTermino:aHora(row[idx.hSal]),
+      fecha:fe, fechaFin:fs||fe, hInicio:hE, hTermino:hS, pernocta:pernocta, ajuste:ajuste,
       cust:custs[0]||{num:'',nom:''}, custs:custs, monto:0, obs:obs.join(' · '),
       concepto:'casa_descanso', base:'Querétaro (Casa de Descanso)', zona:'nacional', eco:eco
     });
   }
-  return {idx:idx, servicios:out, casa:true};
+  return {idx:idx, servicios:out, casa:true, supervisor:sup};
 }
+function _casaMin(h){ var m=String(h||'').match(/(\d{1,2}):(\d{2})/); return m?(+m[1]*60+(+m[2])):0; }
+function _casaDias(f,n){ var m=String(f||'').match(/(\d{4})-(\d{2})-(\d{2})/); if(!m) return f; var d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]+n)); return d.getUTCFullYear()+'-'+pad2(d.getUTCMonth()+1)+'-'+pad2(d.getUTCDate()); }
+function _casaMarca(v){ var t=String(v==null?'':v).trim(); return !!t && !/^(no|0|-|n\/a)$/i.test(t); }
+var CASA_MIN_H=9;   // horas mínimas de estancia (sólo informativo, no cambia el pago)
+function _casaPernoctaTxt(p){ return p==='activo'?'Servicio activo':p==='preasignado'?'Servicio preasignado':''; }
+function _casaPernoctaPill(p){ return p==='activo'?'<span class="pill" style="background:#dbeafe;color:#1d4ed8">Activo</span>':p==='preasignado'?'<span class="pill" style="background:#ede9fe;color:#6d28d9">Preasignado</span>':'<span class="muted small">—</span>'; }
+function _casa9hPill(h){ if(h==null||h<=0) return ''; return h>=CASA_MIN_H?'<span class="pill ok" style="white-space:nowrap" title="Cumple las '+CASA_MIN_H+' horas mínimas">✓ '+CASA_MIN_H+' h</span>':'<span class="pill" style="background:#fee2e2;color:#b91c1c;white-space:nowrap" title="No cumple las '+CASA_MIN_H+' horas mínimas (se paga igual)">No cumple '+CASA_MIN_H+' h</span>'; }
 function _claveCasa(fecha,hIni,custIds){ return [fecha,hIni,custIds.slice().sort().join(',')].join('|'); }
 function previewCasaQro(p){
   if(p.error) return '<div class="card"><div class="empty">'+esc(p.error)+'</div></div>';
@@ -2516,16 +2537,19 @@ function previewCasaQro(p){
     return '<tr><td class="small">'+esc(s.fecha)+' '+esc(s.hInicio||'—')+'</td>'
       +'<td class="small">'+esc(s.fechaFin)+' '+esc(s.hTermino||'—')+'</td>'
       +'<td class="small">'+esc(s.eco||'—')+'</td>'
-      +'<td class="small">'+esc(s.custs.map(function(x){return (x.num?x.num+' ':'')+x.nom;}).join(' · ')||'—')+'</td>'
-      +'<td class="right small">'+(c.horasTotal!=null?fmtH(c.horasTotal):'—')+'</td>'
+      +'<td class="small">'+esc(s.custs.map(function(x){return (x.num?x.num+' ':'')+x.nom;}).join(' · ')||'—')+(s.ajuste?'<div class="small" style="color:#b45309;margin-top:3px">⚠ '+esc(s.ajuste)+'</div>':'')+'</td>'
+      +'<td class="small">'+_casaPernoctaPill(s.pernocta)+'</td>'
+      +'<td class="right small">'+(c.horasTotal!=null?fmtH(c.horasTotal):'—')+'<div style="margin-top:3px">'+_casa9hPill(c.horasTotal)+'</div></td>'
       +'<td class="right small">'+money(c.importePorCustodio)+'</td>'
       +'<td class="right small"><b>'+money(c.importePorCustodio*(s.custs.length||0))+'</b></td></tr>';
-  }).join('') || '<tr><td colspan="7" class="empty">No se encontraron registros.</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="empty">No se encontraron registros.</td></tr>';
+  var noCumple=0, nAct=0, nPre=0; S.forEach(function(s){ var c=calcularServicio({fechaInicio:s.fecha,horaInicio:s.hInicio,fechaFin:s.fechaFin,horaFin:s.hTermino,horasTrayecto:0,zona:'nacional',custodios:s.custs}); if(c.horasTotal!=null&&c.horasTotal<CASA_MIN_H) noCumple++; if(s.pernocta==='activo') nAct++; if(s.pernocta==='preasignado') nPre++; });
   var tot=S.reduce(function(a,s){ var c=calcularServicio({fechaInicio:s.fecha,horaInicio:s.hInicio,fechaFin:s.fechaFin,horaFin:s.hTermino,horasTrayecto:0,zona:'nacional',custodios:s.custs}); return a+c.importePorCustodio*(s.custs.length||0); },0);
   return '<div class="card"><div class="card-h"><h2>Casa de Descanso Querétaro — vista previa ('+S.length+' estancias)</h2><div class="grow"></div><button class="btn btn-primary" onclick="casaConfirmarImport()">Importar '+S.length+' estancias</button></div>'
-    +'<div class="small muted" style="margin-bottom:8px">Se calcula con las mismas tarifas (zona nacional) usando el tiempo de <b>H. ENTRADA → H. SALIDA</b>, por cada elemento. Se registran como <b>Viático Casa de Descanso</b> y se reportan por separado. Las estancias que ya existan (misma fecha, hora de entrada y elementos) no se duplican.</div>'
-    +'<div class="tbl-wrap"><table><thead><tr><th>Entrada</th><th>Salida</th><th>No. ECO</th><th>Elementos</th><th class="right">Horas</th><th class="right">Por elemento</th><th class="right">Total</th></tr></thead><tbody>'+rows+'</tbody>'
-    +'<tfoot><tr><td colspan="6" class="right"><b>Total estimado</b></td><td class="right"><b>'+money(tot)+'</b></td></tr></tfoot></table></div></div>';
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">'+(p.supervisor?'<span class="pill">Supervisor: <b>'+esc(p.supervisor)+'</b></span>':'')+'<span class="pill" style="background:#dbeafe;color:#1d4ed8">Pernocta servicio activo: <b>'+nAct+'</b></span><span class="pill" style="background:#ede9fe;color:#6d28d9">Pernocta preasignado: <b>'+nPre+'</b></span>'+(noCumple?'<span class="pill" style="background:#fee2e2;color:#b91c1c">No cumplen '+CASA_MIN_H+' h: <b>'+noCumple+'</b> (se pagan igual)</span>':'<span class="pill ok">Todas cumplen '+CASA_MIN_H+' h</span>')+'</div>'
+    +'<div class="small muted" style="margin-bottom:8px">Se calcula con las mismas tarifas (zona nacional) usando el tiempo de <b>H. ENTRADA → H. SALIDA</b>, por cada elemento (igual que la columna TOTAL DE HORAS del Excel). Se registran como <b>Viático Casa de Descanso</b> y se reportan por separado. Las estancias que ya existan (misma fecha, hora de entrada y elementos) no se duplican.</div>'
+    +'<div class="tbl-wrap"><table><thead><tr><th>Entrada</th><th>Salida</th><th>No. ECO</th><th>Elementos</th><th>Pernocta</th><th class="right">Horas</th><th class="right">Por elemento</th><th class="right">Total</th></tr></thead><tbody>'+rows+'</tbody>'
+    +'<tfoot><tr><td colspan="7" class="right"><b>Total estimado</b></td><td class="right"><b>'+money(tot)+'</b></td></tr></tfoot></table></div></div>';
 }
 
 /* ====================================================================
@@ -2571,7 +2595,7 @@ function casaComoServicio(r){
     fecha:r.fechaEntrada, fechaInicio:r.fechaEntrada, horaInicio:r.horaEntrada,
     fechaFin:r.fechaSalida||r.fechaEntrada, horaFin:r.horaSalida, horasTrayecto:0, zona:'nacional',
     origen:'Casa Querétaro', estadoOrigen:'Querétaro', destino:(r.eco?'Unidad '+r.eco:'—'), estadoDestino:'Querétaro',
-    custodios:r.custodios||[], estatusPago:r.estatusPago||'pendiente', obs:r.obs||'', eco:r.eco||'' };
+    custodios:r.custodios||[], estatusPago:r.estatusPago||'pendiente', obs:r.obs||'', eco:r.eco||'', pernocta:r.pernocta||'' };
 }
 function casaPeriodo(){ return casaArr().filter(function(r){return inPeriod(r.fechaEntrada);}).map(casaComoServicio); }
 function casaFiltradaReporte(){
@@ -2594,22 +2618,24 @@ function viewCasa(){
     ? '<div class="small" style="margin-top:8px;color:var(--danger)">Las reglas de Firestore no permiten esta colección. En Firebase → Firestore → Reglas agrega:<br><code>match /casa_qro/{id} { allow read, write: if request.auth != null; }</code></div>' : '';
   var legacy=DB.servicios.filter(function(s){return s.concepto==='casa_descanso' && s.origen==='Casa de Descanso Querétaro';}).length;
 
-  var tot=0, porCust={};
+  var tot=0, porCust={}, noCumple=0, nAct=0, nPre=0;
   var rows=lista.map(function(r){
     var s=casaComoServicio(r), c=calcularServicio(s); tot+=c.importeTotal;
     (r.custodios||[]).forEach(function(id){ var p=porCust[id]||(porCust[id]={n:0,h:0,imp:0}); p.n++; p.h+=(c.horasTotal||0); p.imp+=c.importePorCustodio; });
-    var aviso = (c.horasTotal==null||c.horasTotal<=0) ? ' <span class="pill warn">Revisar horas</span>' : '';
+    var aviso = (c.horasTotal==null||c.horasTotal<=0) ? ' <span class="pill warn">Revisar horas</span>' : '<div style="margin-top:3px">'+_casa9hPill(c.horasTotal)+'</div>';
+    if(c.horasTotal!=null&&c.horasTotal>0&&c.horasTotal<CASA_MIN_H) noCumple++; if(r.pernocta==='activo') nAct++; if(r.pernocta==='preasignado') nPre++;
     return '<tr><td class="small"><b>'+_fFecha(r.fechaEntrada)+'</b> '+esc(r.horaEntrada||'—')+'</td>'
       +'<td class="small"><b>'+_fFecha(r.fechaSalida)+'</b> '+esc(r.horaSalida||'—')+'</td>'
       +'<td class="small">'+esc(r.eco||'—')+'</td>'
-      +'<td class="small">'+((r.custodios||[]).map(function(id){return esc(_custEtiqueta(id));}).join('<br>')||'<span class="pill warn">Sin elementos</span>')+'</td>'
+      +'<td class="small">'+((r.custodios||[]).map(function(id){return esc(_custEtiqueta(id));}).join('<br>')||'<span class="pill warn">Sin elementos</span>')+(r.ajuste?'<div class="small" style="color:#b45309;margin-top:3px" title="'+esc(r.ajuste)+'">⚠ Fecha de entrada ajustada</div>':'')+'</td>'
+      +'<td class="small">'+_casaPernoctaPill(r.pernocta)+'</td>'
       +'<td class="right small">'+(c.horasTotal!=null?fmtH(c.horasTotal):'—')+aviso+'</td>'
       +'<td class="small muted">'+esc(c.reglas.join(' · '))+'</td>'
       +'<td class="right small">'+money(c.importePorCustodio)+'</td>'
       +'<td class="right"><b>'+money(c.importeTotal)+'</b></td>'
       +'<td class="small">'+(r.estatusPago==='pagado'?'<span class="pill ok">Pagado</span>':'<span class="pill warn">Pendiente</span>')+'</td>'
       +'<td class="right" style="white-space:nowrap"><button class="btn btn-sm" onclick="casaEditar(\''+r.id+'\')">Editar</button> <button class="btn btn-sm btn-danger" onclick="casaBorrar(\''+r.id+'\')">✕</button></td></tr>';
-  }).join('') || '<tr><td colspan="10" class="empty">No hay estancias en esta semana. Importa el Excel o agrega una.</td></tr>';
+  }).join('') || '<tr><td colspan="11" class="empty">No hay estancias en esta semana. Importa el Excel o agrega una.</td></tr>';
 
   var resumen=Object.keys(porCust).sort(function(a,b){ return porCust[b].imp-porCust[a].imp; }).map(function(id){ var p=porCust[id];
     return '<tr><td>'+esc(_custEtiqueta(id))+'</td><td class="right">'+p.n+'</td><td class="right">'+fmtH(p.h)+'</td><td class="right"><b>'+money(p.imp)+'</b></td></tr>'; }).join('');
@@ -2624,13 +2650,13 @@ function viewCasa(){
   + '</div>'
   + '<div id="im-prev"></div>'
   + (_casaEdit?casaFormHTML():'')
-  + '<div class="kpis">'+kpi('Estancias de la semana',lista.length,'Registros de entrada/salida','')+kpi('Elementos',Object.keys(porCust).length,'Distintos en la semana','')+kpi('Total Casa Querétaro',money(tot),'Viático casa de descanso','okk')+'</div>'
-  + '<div class="card"><div class="card-h"><h2>Estancias</h2></div><div class="tbl-wrap"><table><thead><tr><th>Entrada</th><th>Salida</th><th>No. ECO</th><th>Elementos</th><th class="right">Horas</th><th>Regla</th><th class="right">Por elemento</th><th class="right">Total</th><th>Pago</th><th></th></tr></thead><tbody>'+rows+'</tbody>'
-  +   (lista.length?'<tfoot><tr><td colspan="7" class="right"><b>Total</b></td><td class="right"><b>'+money(tot)+'</b></td><td colspan="2"></td></tr></tfoot>':'')+'</table></div></div>'
+  + '<div class="kpis">'+kpi('Estancias de la semana',lista.length,'Registros de entrada/salida','')+kpi('Elementos',Object.keys(porCust).length,'Distintos en la semana','')+kpi('Pernoctas activo / preasig.',nAct+' / '+nPre,(lista.length-nAct-nPre)?((lista.length-nAct-nPre)+' sin tipo'):'Servicio activo / preasignado','')+kpi('No cumplen '+CASA_MIN_H+' h',noCumple,'Se pagan igual (sólo aviso)','')+kpi('Total Casa Querétaro',money(tot),'Viático casa de descanso','okk')+'</div>'
+  + '<div class="card"><div class="card-h"><h2>Estancias</h2></div><div class="tbl-wrap"><table><thead><tr><th>Entrada</th><th>Salida</th><th>No. ECO</th><th>Elementos</th><th>Pernocta</th><th class="right">Horas</th><th>Regla</th><th class="right">Por elemento</th><th class="right">Total</th><th>Pago</th><th></th></tr></thead><tbody>'+rows+'</tbody>'
+  +   (lista.length?'<tfoot><tr><td colspan="8" class="right"><b>Total</b></td><td class="right"><b>'+money(tot)+'</b></td><td colspan="2"></td></tr></tfoot>':'')+'</table></div></div>'
   + (resumen?'<div class="card"><div class="card-h"><h2>Resumen por elemento</h2></div><div class="tbl-wrap"><table><thead><tr><th>Elemento</th><th class="right">Estancias</th><th class="right">Horas</th><th class="right">Importe</th></tr></thead><tbody>'+resumen+'</tbody></table></div></div>':'');
 }
 function casaFormHTML(){
-  var r = _casaEdit==='nuevo' ? {fechaEntrada:defaultFecha(),fechaSalida:'',horaEntrada:'',horaSalida:'',eco:'',custodios:[],estatusPago:'pendiente',obs:''}
+  var r = _casaEdit==='nuevo' ? {fechaEntrada:defaultFecha(),fechaSalida:'',horaEntrada:'',horaSalida:'',eco:'',custodios:[],estatusPago:'pendiente',obs:'',pernocta:''}
         : (casaArr().find(function(x){return x.id===_casaEdit;})||{});
   var sel=r.custodios||[];
   var custs=DB.custodios.filter(function(c){ return c.activo!==false || sel.indexOf(c.id)>=0; })
@@ -2643,7 +2669,8 @@ function casaFormHTML(){
   +   '<div><label class="fl">Hora entrada</label><input class="inp" type="time" id="cq-he" value="'+esc(r.horaEntrada||'')+'" oninput="casaRecalc()"></div>'
   +   '<div><label class="fl">Fecha salida</label><input class="inp" type="date" id="cq-fs" value="'+esc(r.fechaSalida||'')+'" oninput="casaRecalc()"></div>'
   +   '<div><label class="fl">Hora salida</label><input class="inp" type="time" id="cq-hs" value="'+esc(r.horaSalida||'')+'" oninput="casaRecalc()"></div>'
-  + '</div><div class="grid g3" style="margin-top:12px">'
+  + '</div><div class="grid g4" style="margin-top:12px">'
+  +   '<div><label class="fl">Pernocta</label>'+selectHTML('cq-pern',[{v:'',l:'— Sin especificar —'},{v:'activo',l:'Por servicio activo'},{v:'preasignado',l:'Por servicio preasignado'}],r.pernocta||'')+'</div>'
   +   '<div><label class="fl">No. ECO (unidad)</label><input class="inp" id="cq-eco" value="'+esc(r.eco||'')+'"></div>'
   +   '<div><label class="fl">Estatus de pago</label>'+selectHTML('cq-pago',[{v:'pendiente',l:'Pendiente'},{v:'pagado',l:'Pagado'}],r.estatusPago||'pendiente')+'</div>'
   +   '<div><label class="fl">Observaciones</label><input class="inp" id="cq-obs" value="'+esc(r.obs||'')+'"></div>'
@@ -2661,13 +2688,13 @@ function casaLeerForm(){
   return { fechaEntrada:document.getElementById('cq-fe').value, horaEntrada:document.getElementById('cq-he').value,
     fechaSalida:document.getElementById('cq-fs').value||document.getElementById('cq-fe').value, horaSalida:document.getElementById('cq-hs').value,
     eco:document.getElementById('cq-eco').value.trim(), estatusPago:document.getElementById('cq-pago').value||'pendiente',
-    obs:document.getElementById('cq-obs').value.trim(),
+    obs:document.getElementById('cq-obs').value.trim(), pernocta:(document.getElementById('cq-pern')||{}).value||'',
     custodios:Array.prototype.slice.call(document.querySelectorAll('#cq-custs input:checked')).map(function(i){return i.value;}) };
 }
 function casaRecalc(){
   var el=document.getElementById('cq-calc'); if(!el) return;
   var f=casaLeerForm(), c=calcularServicio(casaComoServicio(f));
-  el.innerHTML='<div class="row"><span class="k">Horas en casa</span><span class="v">'+(c.horasTotal!=null?fmtH(c.horasTotal):'—')+'</span></div>'
+  el.innerHTML='<div class="row"><span class="k">Horas en casa</span><span class="v">'+(c.horasTotal!=null?fmtH(c.horasTotal):'—')+' '+_casa9hPill(c.horasTotal)+'</span></div>'
     +'<div class="row"><span class="k">Regla</span><span class="v small">'+esc(c.reglas.join(' · '))+'</span></div>'
     +'<div class="row"><span class="k">Por elemento</span><span class="v">'+money(c.importePorCustodio)+'</span></div>'
     +'<div class="total"><span>Total ('+f.custodios.length+' elemento'+(f.custodios.length===1?'':'s')+')</span><span>'+money(c.importeTotal)+'</span></div>';
@@ -2720,7 +2747,8 @@ function _finalizarCasa(){
     var k=_claveCasa(s.fecha,s.hInicio,ids); if(existentes[k]){ dup++; return; } existentes[k]=1;
     var sup=String(s.obs||'').match(/Supervisor:\s*(.+)$/);
     var r=stamp({ id:uid(), fechaEntrada:s.fecha, horaEntrada:s.hInicio, fechaSalida:s.fechaFin||s.fecha, horaSalida:s.hTermino,
-      eco:s.eco||'', custodios:ids, estatusPago:'pendiente', obs:sup?('Supervisor: '+sup[1].trim()):'', importado:true },true);
+      eco:s.eco||'', custodios:ids, estatusPago:'pendiente', obs:sup?('Supervisor: '+sup[1].trim()):'', pernocta:s.pernocta||'', importado:true },true);
+    if(s.ajuste) r.ajuste=s.ajuste;
     casaArr().push(r); casaGuardarNube(r);
     var wk=isoWeekKey(s.fecha); if(wk) semanas[wk]=(semanas[wk]||0)+1; n++;
   });
@@ -2752,13 +2780,13 @@ function casaExportar(){
     (r.custodios||[]).forEach(function(id){ var cu=custodioById(id)||{};
       data.push({'Fecha entrada':r.fechaEntrada,'Hora entrada':r.horaEntrada,'Fecha salida':r.fechaSalida,'Hora salida':r.horaSalida,
         'No. ECO':r.eco||'','No. empleado':cu.numEmpleado||'','Elemento':cu.nombre||'',
-        'Horas':(c.horasTotal!=null?+c.horasTotal.toFixed(2):''),'Regla':c.reglas.join(' | '),'Importe':c.importePorCustodio,
+        'Horas':(c.horasTotal!=null?+c.horasTotal.toFixed(2):''),'Cumple 9 h':(c.horasTotal!=null?(c.horasTotal>=CASA_MIN_H?'Sí':'No'):''),'Pernocta':_casaPernoctaTxt(r.pernocta),'Regla':c.reglas.join(' | '),'Importe':c.importePorCustodio,
         'Estatus':r.estatusPago==='pagado'?'Pagado':'Pendiente','Obs':r.obs||''});
     });
   });
   if(data.length) data.push({'Elemento':'TOTAL','Importe':data.reduce(function(a,x){return a+(+x.Importe||0);},0)});
   var ws=XLSX.utils.json_to_sheet(data.length?data:[{'Fecha entrada':'Sin datos'}]);
-  ws['!cols']=[{wch:12},{wch:10},{wch:12},{wch:10},{wch:9},{wch:11},{wch:34},{wch:8},{wch:40},{wch:10},{wch:10},{wch:24}];
+  ws['!cols']=[{wch:12},{wch:10},{wch:12},{wch:10},{wch:9},{wch:11},{wch:34},{wch:8},{wch:10},{wch:20},{wch:40},{wch:10},{wch:10},{wch:24}];
   var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Casa Querétaro');
   XLSX.writeFile(wb,'Casa_Queretaro_'+(periodVal()||'todo')+'.xlsx');
 }
